@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pagani-black: #1a1a1a;
+  --color-pagani-gold: #D4AF37;
+  --color-bright-gold: #FFD700;
+  --color-carbon-gray: #2a2a2a;
+  
+  --font-sans: var(--font-rajdhani), ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-orbitron: var(--font-orbitron), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #ccc #e8e8e8;
+  }
+  body {
+    background-color: #e8e8e8;
+    color: #1a1a1a;
+  }
+  ::selection {
+    background-color: var(--color-pagani-gold);
+    color: white;
+  }
+}
