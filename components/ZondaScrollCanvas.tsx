@@ -7,21 +7,22 @@ interface ZondaScrollCanvasProps {
   scrollYProgress: MotionValue<number>;
   totalFrames: number;
   imageFolderPath: string;
+  onLoadProgress?: (progress: number) => void;
 }
 
 export default function ZondaScrollCanvas({
   scrollYProgress,
   totalFrames,
   imageFolderPath,
+  onLoadProgress,
 }: ZondaScrollCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imagesRef = useRef<HTMLImageElement[]>([]);
   const loadedRef = useRef<boolean[]>([]);
+  const loadedCount = useRef(0);
   const lastDrawnFrame = useRef<number>(-1);
   const initialDrawDone = useRef(false);
 
-  // Tuned spring: enough momentum to smooth scroll ticks,
-  // fast enough to not feel laggy. The key is mass + damping ratio.
   const smoothProgress = useSpring(scrollYProgress, {
     stiffness: 160,
     damping: 30,
@@ -29,7 +30,6 @@ export default function ZondaScrollCanvas({
     restDelta: 0.0001,
   });
 
-  // Draw a SINGLE crisp frame — no blending, no ghosting
   const renderFrame = useCallback(
     (
       image: HTMLImageElement,
@@ -81,18 +81,27 @@ export default function ZondaScrollCanvas({
     canvas.style.height = `${h}px`;
   }, []);
 
-  // Preload with priority batching
+  // Progressive loading: batch 1 (first 15) → batch 2 (rest)
   useEffect(() => {
     const images: HTMLImageElement[] = new Array(totalFrames);
     const loaded: boolean[] = new Array(totalFrames).fill(false);
     loadedRef.current = loaded;
+    loadedCount.current = 0;
 
     const loadImage = (i: number) => {
       const img = new Image();
       const fileNum = i + 2;
-      img.src = `${imageFolderPath}/${fileNum.toString().padStart(3, "0")}.png`;
+      img.src = `${imageFolderPath}/${fileNum.toString().padStart(3, "0")}.webp`;
+
       img.onload = () => {
         loaded[i] = true;
+        loadedCount.current++;
+
+        // Report progress
+        const pct = (loadedCount.current / totalFrames) * 100;
+        onLoadProgress?.(pct);
+
+        // Draw first frame immediately
         if (i === 0 && !initialDrawDone.current) {
           initialDrawDone.current = true;
           setupCanvas();
@@ -106,21 +115,22 @@ export default function ZondaScrollCanvas({
           }
         }
       };
+
       images[i] = img;
     };
 
-    // Batch 1: first 30 eagerly
-    for (let i = 0; i < Math.min(30, totalFrames); i++) loadImage(i);
-    // Batch 2: rest after short delay
+    // Batch 1: First 15 frames eagerly (hero viewport)
+    for (let i = 0; i < Math.min(15, totalFrames); i++) loadImage(i);
+
+    // Batch 2: Remaining after first batch gets a head start
     const t = setTimeout(() => {
-      for (let i = 30; i < totalFrames; i++) loadImage(i);
-    }, 80);
+      for (let i = 15; i < totalFrames; i++) loadImage(i);
+    }, 100);
 
     imagesRef.current = images;
     return () => clearTimeout(t);
-  }, [totalFrames, imageFolderPath, renderFrame, setupCanvas]);
+  }, [totalFrames, imageFolderPath, renderFrame, setupCanvas, onLoadProgress]);
 
-  // Resize
   useEffect(() => {
     const handleResize = () => {
       setupCanvas();
@@ -140,7 +150,6 @@ export default function ZondaScrollCanvas({
     return () => window.removeEventListener("resize", handleResize);
   }, [setupCanvas, getFrameIndex, renderFrame, smoothProgress]);
 
-  // Render loop — draws ONE clean frame per spring tick
   useMotionValueEvent(smoothProgress, "change", (latest) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -148,8 +157,6 @@ export default function ZondaScrollCanvas({
     if (!ctx || imagesRef.current.length === 0) return;
 
     const frameIndex = getFrameIndex(latest);
-
-    // Only redraw when the actual frame changes
     if (frameIndex === lastDrawnFrame.current) return;
 
     const image = imagesRef.current[frameIndex];

@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState, useCallback } from "react";
 import { useScroll, motion, useInView } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import ZondaScrollCanvas from "@/components/ZondaScrollCanvas";
 import ZondaExperience from "@/components/ZondaExperience";
+import Preloader from "@/components/Preloader";
 
 /* ─── Reusable scroll-triggered reveal ─── */
 function Reveal({
@@ -107,14 +108,25 @@ const features = [
 
 export default function Home() {
   const containerRef = useRef<HTMLElement>(null);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadComplete, setLoadComplete] = useState(false);
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
     offset: ["start start", "end end"],
   });
 
+  const handleLoadProgress = useCallback((pct: number) => {
+    setLoadProgress(pct);
+    // Mark complete once 90%+ loaded (hero frames are all in)
+    if (pct >= 90 && !loadComplete) {
+      setTimeout(() => setLoadComplete(true), 400);
+    }
+  }, [loadComplete]);
+
   return (
     <main className="bg-[#e8e8e8] relative">
+      <Preloader progress={loadProgress} isComplete={loadComplete} />
       <Navbar />
 
       {/* ════════ SCROLL SEQUENCE ════════ */}
@@ -128,6 +140,7 @@ export default function Home() {
             scrollYProgress={scrollYProgress}
             totalFrames={79}
             imageFolderPath="/images/zonda-sequence"
+            onLoadProgress={handleLoadProgress}
           />
           <ZondaExperience scrollYProgress={scrollYProgress} />
         </div>
