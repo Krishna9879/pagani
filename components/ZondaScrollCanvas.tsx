@@ -16,15 +16,20 @@ export default function ZondaScrollCanvas({
 }: ZondaScrollCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imagesRef = useRef<HTMLImageElement[]>([]);
-  const rafRef = useRef<number>(0);
+  const loadedRef = useRef<boolean[]>([]);
+  const lastDrawnFrame = useRef<number>(-1);
+  const initialDrawDone = useRef(false);
 
+  // Tuned spring: enough momentum to smooth scroll ticks,
+  // fast enough to not feel laggy. The key is mass + damping ratio.
   const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 300,
-    damping: 80,
-    restDelta: 0.0005,
+    stiffness: 160,
+    damping: 30,
+    mass: 0.3,
+    restDelta: 0.0001,
   });
 
-  // Draw logic — car positioned to the RIGHT, slightly zoomed out
+  // Draw a SINGLE crisp frame — no blending, no ghosting
   const renderFrame = useCallback(
     (
       image: HTMLImageElement,
@@ -32,117 +37,128 @@ export default function ZondaScrollCanvas({
       width: number,
       height: number
     ) => {
-      // Light studio background matching the image edges
       ctx.fillStyle = "#e8e8e8";
       ctx.fillRect(0, 0, width, height);
+      if (!image.naturalWidth || !image.naturalHeight) return;
 
-      if (!image.width || !image.height) return;
-
-      const imgRatio = image.width / image.height;
+      const imgRatio = image.naturalWidth / image.naturalHeight;
       const canvasRatio = width / height;
+      const scale = 0.88;
 
-      let drawWidth: number;
-      let drawHeight: number;
-      let offsetX: number;
-      let offsetY: number;
-
-      // Slightly zoomed out, positioned to the right
-      const scale = 0.85;
-
+      let dw: number, dh: number;
       if (imgRatio > canvasRatio) {
-        // Match height, let width overflow
-        drawHeight = height * scale;
-        drawWidth = drawHeight * imgRatio;
-        // Push car to the right: offset by 15% of viewport width
-        offsetX = width * 0.15;
-        offsetY = (height - drawHeight) / 2;
+        dh = height * scale;
+        dw = dh * imgRatio;
       } else {
-        drawWidth = width * scale;
-        drawHeight = drawWidth / imgRatio;
-        offsetX = width * 0.15;
-        offsetY = (height - drawHeight) / 2;
+        dw = width * scale;
+        dh = dw / imgRatio;
       }
 
-      ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
+      const ox = (width - dw) / 2 + width * 0.12;
+      const oy = (height - dh) / 2;
+      ctx.drawImage(image, ox, oy, dw, dh);
     },
     []
   );
 
-  // Preload all images
+  const getFrameIndex = useCallback(
+    (progress: number): number => {
+      const p = Math.max(0, Math.min(1, progress));
+      return Math.min(totalFrames - 1, Math.floor(p * totalFrames));
+    },
+    [totalFrames]
+  );
+
+  const setupCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+  }, []);
+
+  // Preload with priority batching
   useEffect(() => {
-    const images: HTMLImageElement[] = [];
+    const images: HTMLImageElement[] = new Array(totalFrames);
+    const loaded: boolean[] = new Array(totalFrames).fill(false);
+    loadedRef.current = loaded;
 
-    for (let i = 1; i <= totalFrames; i++) {
+    const loadImage = (i: number) => {
       const img = new Image();
-      img.src = `${imageFolderPath}/ezgif-frame-${i
-        .toString()
-        .padStart(3, "0")}.jpg`;
+      const fileNum = i + 2;
+      img.src = `${imageFolderPath}/${fileNum.toString().padStart(3, "0")}.png`;
+      img.onload = () => {
+        loaded[i] = true;
+        if (i === 0 && !initialDrawDone.current) {
+          initialDrawDone.current = true;
+          setupCanvas();
+          const canvas = canvasRef.current;
+          const ctx = canvas?.getContext("2d");
+          if (canvas && ctx) {
+            const dpr = window.devicePixelRatio || 1;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            renderFrame(img, ctx, canvas.clientWidth, canvas.clientHeight);
+            lastDrawnFrame.current = 0;
+          }
+        }
+      };
+      images[i] = img;
+    };
 
-      if (i === 1) {
-        img.onload = () => {
-          window.dispatchEvent(new Event("resize"));
-        };
-      }
-
-      images.push(img);
-    }
+    // Batch 1: first 30 eagerly
+    for (let i = 0; i < Math.min(30, totalFrames); i++) loadImage(i);
+    // Batch 2: rest after short delay
+    const t = setTimeout(() => {
+      for (let i = 30; i < totalFrames; i++) loadImage(i);
+    }, 80);
 
     imagesRef.current = images;
-  }, [totalFrames, imageFolderPath]);
+    return () => clearTimeout(t);
+  }, [totalFrames, imageFolderPath, renderFrame, setupCanvas]);
 
-  // Canvas sizing & DPI
+  // Resize
   useEffect(() => {
+    const handleResize = () => {
+      setupCanvas();
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const dpr = window.devicePixelRatio || 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const idx = getFrameIndex(smoothProgress.get());
+      const img = imagesRef.current[idx];
+      if (img?.complete && img.naturalWidth > 0) {
+        renderFrame(img, ctx, canvas.clientWidth, canvas.clientHeight);
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [setupCanvas, getFrameIndex, renderFrame, smoothProgress]);
+
+  // Render loop — draws ONE clean frame per spring tick
+  useMotionValueEvent(smoothProgress, "change", (latest) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx || imagesRef.current.length === 0) return;
 
-    const handleResize = () => {
+    const frameIndex = getFrameIndex(latest);
+
+    // Only redraw when the actual frame changes
+    if (frameIndex === lastDrawnFrame.current) return;
+
+    const image = imagesRef.current[frameIndex];
+    if (image?.complete && image.naturalWidth > 0) {
       const dpr = window.devicePixelRatio || 1;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      const idx = Math.min(
-        totalFrames - 1,
-        Math.max(0, Math.floor(smoothProgress.get() * (totalFrames - 1)))
-      );
-
-      if (imagesRef.current[idx]?.complete) {
-        renderFrame(imagesRef.current[idx], ctx, w, h);
-      }
-    };
-
-    window.addEventListener("resize", handleResize);
-    setTimeout(handleResize, 50);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [smoothProgress, totalFrames, renderFrame]);
-
-  // Scroll-driven frame rendering
-  useMotionValueEvent(smoothProgress, "change", (latest) => {
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext("2d");
-      if (!canvas || !ctx || imagesRef.current.length === 0) return;
-
-      const frameIndex = Math.min(
-        totalFrames - 1,
-        Math.max(0, Math.floor(latest * (totalFrames - 1)))
-      );
-
-      const image = imagesRef.current[frameIndex];
-      if (image?.complete) {
-        const dpr = window.devicePixelRatio || 1;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        renderFrame(image, ctx, canvas.clientWidth, canvas.clientHeight);
-      }
-    });
+      renderFrame(image, ctx, canvas.clientWidth, canvas.clientHeight);
+      lastDrawnFrame.current = frameIndex;
+    }
   });
 
   return (

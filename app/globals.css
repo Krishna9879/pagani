@@ -11,13 +11,22 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: auto; /* framer-motion handles smoothing */
+  }
   * {
     scrollbar-width: thin;
-    scrollbar-color: #ccc #e8e8e8;
+    scrollbar-color: #555 #1a1a1a;
   }
   body {
     background-color: #e8e8e8;
     color: #1a1a1a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  canvas {
+    will-change: contents;
+    image-rendering: auto;
   }
   ::selection {
     background-color: var(--color-pagani-gold);

@@ -135,7 +135,7 @@ export default function ZondaExperience({
             initial="enter"
             animate="visible"
             exit="exit"
-            className="absolute left-8 md:left-14 lg:left-20 bottom-52 md:bottom-60 max-w-lg z-20"
+            className="absolute left-8 md:left-14 lg:left-20 bottom-64 md:bottom-72 max-w-lg z-20"
           >
             <motion.p
               variants={childVariants}
@@ -178,7 +178,7 @@ export default function ZondaExperience({
             initial="enter"
             animate="visible"
             exit="exit"
-            className="absolute left-8 md:left-14 lg:left-20 bottom-52 md:bottom-60 max-w-lg z-20"
+            className="absolute left-8 md:left-14 lg:left-20 bottom-64 md:bottom-72 max-w-lg z-20"
           >
             <motion.p
               variants={childVariants}
@@ -220,7 +220,7 @@ export default function ZondaExperience({
             initial="enter"
             animate="visible"
             exit="exit"
-            className="absolute left-8 md:left-14 lg:left-20 bottom-52 md:bottom-60 max-w-lg z-20"
+            className="absolute left-8 md:left-14 lg:left-20 bottom-64 md:bottom-72 max-w-lg z-20"
           >
             <motion.p
               variants={childVariants}
